@@ -1,10 +1,10 @@
 <?php
 
 use App\Models\SystemSetting;
-use Livewire\Component;
+use App\Livewire\AdminComponent;
 use Livewire\WithFileUploads;
 
-new class extends Component
+new class extends AdminComponent
 {
     use WithFileUploads;
 
@@ -45,6 +45,15 @@ new class extends Component
             'logo' => 'nullable|image|max:2048',
         ]);
 
+        $path = null;
+        if ($this->logo) {
+            $path = $this->logo->store('branding', 'public');
+            if (! $path) {
+                $this->addError('logo', 'Could not save the logo. The previous logo is still in use.');
+                return null;
+            }
+        }
+
         foreach ([
             'system_name' => $this->system_name,
             'system_color' => $this->system_color,
@@ -58,8 +67,7 @@ new class extends Component
             SystemSetting::setValue($key, $value);
         }
 
-        if ($this->logo) {
-            $path = $this->logo->store('branding', 'public');
+        if ($path) {
             SystemSetting::setValue('system_logo', $path);
         }
 
@@ -70,7 +78,7 @@ new class extends Component
 };
 ?>
 
-<x-layouts.app>
+<x-live-panel>
     <div>
         <div class="mb-6">
             <h1 class="text-2xl font-bold text-slate-900">Site Administration</h1>
@@ -89,7 +97,13 @@ new class extends Component
                     <div><label class="mb-2 block text-sm font-semibold">System color</label><div class="flex gap-2"><input type="color" wire:model="system_color" class="h-11 w-14 rounded border border-slate-300 p-1"><input wire:model="system_color" class="min-w-0 flex-1 rounded-lg border border-slate-300 px-3 py-2.5"></div></div>
                     <div><label class="mb-2 block text-sm font-semibold">Currency</label><select wire:model="currency" class="w-full rounded-lg border border-slate-300 px-3 py-2.5"><option>PHP</option><option>USD</option><option>EUR</option><option>JPY</option></select></div>
                     <div><label class="mb-2 block text-sm font-semibold">Timezone</label><select wire:model="timezone" class="w-full rounded-lg border border-slate-300 px-3 py-2.5"><option>Asia/Manila</option><option>UTC</option><option>America/New_York</option><option>Europe/London</option></select></div>
-                    <div class="sm:col-span-2"><label class="mb-2 block text-sm font-semibold">System logo</label><input type="file" wire:model="logo" accept="image/*" class="block w-full text-sm text-slate-500 file:mr-3 file:rounded-lg file:border-0 file:bg-slate-100 file:px-4 file:py-2 file:font-semibold"></div>
+                    <div class="sm:col-span-2">
+                        <label for="system-logo" class="mb-2 block text-sm font-semibold">System logo</label>
+                        <input id="system-logo" type="file" wire:model="logo" accept="image/*" aria-describedby="logo-hint"
+                               class="block w-full text-sm text-slate-500 file:mr-3 file:rounded-lg file:border-0 file:bg-slate-100 file:px-4 file:py-2 file:font-semibold">
+                        <p id="logo-hint" class="mt-2 text-xs text-slate-500">Used in the sidebar, browser tab, sign-in page and member IDs. A square image works best. Maximum 2 MB.</p>
+                        @error('logo')<p role="alert" class="mt-1 text-sm text-red-600">{{ $message }}</p>@enderror
+                    </div>
                 </div>
             </section>
 
@@ -104,11 +118,11 @@ new class extends Component
             </section>
 
             <div class="lg:col-span-3 flex justify-end">
-                <button type="submit" wire:loading.attr="disabled" wire:target="save" class="flex min-w-32 items-center justify-center gap-2 rounded-lg bg-slate-900 px-5 py-2.5 text-sm font-bold text-white hover:bg-slate-800 disabled:cursor-wait disabled:opacity-70">
+                <button type="submit" wire:loading.attr="disabled" wire:target="save,logo" class="flex min-w-32 items-center justify-center gap-2 rounded-lg bg-slate-900 px-5 py-2.5 text-sm font-bold text-white hover:bg-slate-800 disabled:cursor-wait disabled:opacity-70">
                     <span wire:loading.remove wire:target="save">Save settings</span>
                     <span wire:loading wire:target="save" class="flex items-center gap-2"><span class="gms-spinner h-4 w-4 rounded-full border-2 border-white/30 border-t-white"></span>Saving...</span>
                 </button>
             </div>
         </form>
     </div>
-</x-layouts.app>
+</x-live-panel>

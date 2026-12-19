@@ -249,7 +249,11 @@ function add_notification($user_id, $type, $title, $message, $icon = 'fas fa-bel
 // ✅ Log system activity (Audit Log)
 function log_activity($user_id, $type, $details = null) {
     global $pdo;
-    $stmt = $pdo->prepare("INSERT INTO user_activity (user_id, activity_type, details) VALUES (?, ?, ?)");
+    // Standalone installations used "details" before the field became "description".
+    static $column;
+    $column ??= $pdo->query("SHOW COLUMNS FROM user_activity LIKE 'description'")->fetchColumn()
+        ? 'description' : 'details';
+    $stmt = $pdo->prepare("INSERT INTO user_activity (user_id, activity_type, $column) VALUES (?, ?, ?)");
     return $stmt->execute([$user_id, $type, $details]);
 }
 

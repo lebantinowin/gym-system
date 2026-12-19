@@ -35,11 +35,11 @@ $stmt = $pdo->prepare("
 $stmt->execute([$user_id, $user_id]);
 $user_messages = $stmt->fetchAll(PDO::FETCH_ASSOC);
 
-if ($_SERVER['REQUEST_METHOD'] === 'POST') {
-    if (!verify_csrf($_POST['csrf_token'] ?? '')) {
-        $error = "Invalid session token. Please try again.";
-    } else {
-        // Handle profile update
+$isPost = $_SERVER['REQUEST_METHOD'] === 'POST';
+if ($isPost && !verify_csrf($_POST['csrf_token'] ?? '')) {
+    $error = "Invalid session token. Please try again.";
+} elseif ($isPost) {
+    // Handle profile update
     if (isset($_POST['update_profile'])) {
         $name = htmlspecialchars(trim($_POST['name'] ?? ''));
         $email = filter_var($_POST['email'], FILTER_SANITIZE_EMAIL);

@@ -1,59 +1,104 @@
-<p align="center"><a href="https://laravel.com" target="_blank"><img src="https://raw.githubusercontent.com/laravel/art/master/logo-lockup/5%20SVG/2%20CMYK/1%20Full%20Color/laravel-logolockup-cmyk-red.svg" width="400" alt="Laravel Logo"></a></p>
+# Gym Management System
 
-<p align="center">
-<a href="https://github.com/laravel/framework/actions"><img src="https://github.com/laravel/framework/workflows/tests/badge.svg" alt="Build Status"></a>
-<a href="https://packagist.org/packages/laravel/framework"><img src="https://img.shields.io/packagist/dt/laravel/framework" alt="Total Downloads"></a>
-<a href="https://packagist.org/packages/laravel/framework"><img src="https://img.shields.io/packagist/v/laravel/framework" alt="Latest Stable Version"></a>
-<a href="https://packagist.org/packages/laravel/framework"><img src="https://img.shields.io/packagist/l/laravel/framework" alt="License"></a>
-</p>
+This Laravel 12 and Livewire 4 application is for gym administrators. Only administrators can sign in. They manage member records, daily attendance, sales, reports, site settings and the recycle bin. Member records have no portal or sign-in access.
 
-## About Laravel
+## Attendance and member IDs
 
-Laravel is a web application framework with expressive, elegant syntax. We believe development must be an enjoyable and creative experience to be truly fulfilling. Laravel takes the pain out of development by easing common tasks used in many web projects, such as:
+In **Members** or **Attendance**, select a member number to preview both sides in a popup. You can also open **View** and choose **Print member ID**. Use **Print ID** inside the preview to print. Escape or the close button returns to the same table, filters and page. Every existing and new member gets a unique number with check digits, derived from the member's database ID. No backfill is required. The number stays the same when the record is edited or restored.
 
-- [Simple, fast routing engine](https://laravel.com/docs/routing).
-- [Powerful dependency injection container](https://laravel.com/docs/container).
-- Multiple back-ends for [session](https://laravel.com/docs/session) and [cache](https://laravel.com/docs/cache) storage.
-- Expressive, intuitive [database ORM](https://laravel.com/docs/eloquent).
-- Database agnostic [schema migrations](https://laravel.com/docs/migrations).
-- [Robust background job processing](https://laravel.com/docs/queues).
-- [Real-time event broadcasting](https://laravel.com/docs/broadcasting).
+Print at 100% on portrait paper with headers and footers off. For a double-sided 85.6 × 54 mm card, enable two-sided printing and flip on the long edge. For a single-sided printer, choose **Both sides on one sheet** and assemble the two cutouts back to back.
 
-Laravel is accessible, powerful, and provides tools required for large, robust applications.
+In **Attendance**, click **Scan or enter member ID**. Pair a Bluetooth QR scanner or plug in a USB reader, then set it to keyboard (HID) mode with an Enter suffix. The scanner types the card number and opens the confirmation window. The field refocuses after confirmation or cancellation. For readers without an Enter suffix, choose **Check in** after scanning. Staff can also type the printed number or search by name or email. The QR contains only the member number. The number identifies a member and grants no account access. Each member can be checked in once per day in the gym's time zone. The date filter changes only the displayed records.
 
-## Learning Laravel
+QR generation uses BaconQrCode and PHP XMLWriter. The reader decodes QR codes directly. The application requests no camera access.
 
-Laravel has the most extensive and thorough [documentation](https://laravel.com/docs) and video tutorial library of all modern web application frameworks, making it a breeze to get started with the framework. You can also check out [Laravel Learn](https://laravel.com/learn), where you will be guided through building a modern Laravel application.
+The login welcome appears once after a successful admin sign-in. The sidebar remembers its desktop width. The interface uses a local Lucide Static 0.545.0 SVG sprite and the license in `public/vendor/lucide`.
 
-If you don't feel like reading, [Laracasts](https://laracasts.com) can help. Laracasts contains thousands of video tutorials on a range of topics including Laravel, modern PHP, unit testing, and JavaScript. Boost your skills by digging into our comprehensive video library.
+## Recording visits and payments
 
-## Laravel Sponsors
+Create a regular customer under **Members → Add customer**. Choose **Non-member** to keep a searchable profile without a card. Changing a member to a non-member disables their card and QR code. Use the name or email search for manual check-in. **Add walk-in** records a name for a single visit without a profile or ID.
 
-We would like to extend our thanks to the following sponsors for funding Laravel development. If you are interested in becoming a sponsor, please visit the [Laravel Partners program](https://partners.laravel.com).
+A scan or manual selection opens a confirmation window. Canceling leaves the records unchanged.
 
-### Premium Partners
+- **Pending** records attendance with an optional amount due. Use **Pending payments → Mark paid** to collect the payment later.
+- **Paid** requires the amount received and payment method. Confirmation creates a single sale linked to the visit, customer and signed-in admin. Sales are counted on the day the payment is received.
+- **Covered** records a prepaid visit without creating another sale. Use this for a membership or day pass already paid through POS. Older visits without payment information show **Not recorded**.
 
-- **[Vehikl](https://vehikl.com)**
-- **[Tighten Co.](https://tighten.co)**
-- **[Kirschbaum Development Group](https://kirschbaumdevelopment.com)**
-- **[64 Robots](https://64robots.com)**
-- **[Curotec](https://www.curotec.com/services/technologies/laravel)**
-- **[DevSquad](https://devsquad.com/hire-laravel-developers)**
-- **[Redberry](https://redberry.international/laravel-development)**
-- **[Active Logic](https://activelogic.com)**
+Use **POS / Billing** to sell other items to a saved customer or a walk-in. Search **Reports** by name or email to find transactions.
 
-## Contributing
+## Recycle bin
 
-Thank you for considering contributing to the Laravel framework! The contribution guide can be found in the [Laravel documentation](https://laravel.com/docs/contributions).
+Each deleted profile or POS item has a separate 30-day recovery window. Restoring and then deleting an entry starts a new window. Entries already in the bin when upgrading have at least 30 days from the upgrade. Select individual entries or **Select all** to review and confirm an early permanent deletion. Permanent deletion removes the profile and related personal data. Visit and sale records retain their amounts and show **Deleted customer**.
 
-## Code of Conduct
+Laravel schedules `gym:purge-trash` hourly. For unattended cleanup, run Laravel's scheduler with `php artisan schedule:work` or schedule `php artisan schedule:run` every minute. Without the scheduler, the first admin page load each hour and opening the recycle bin also clear expired entries. No cleanup runs while the server is off.
 
-In order to ensure that the Laravel community is welcoming to all, please review and abide by the [Code of Conduct](https://laravel.com/docs/contributions#code-of-conduct).
+## Table controls
 
-## Security Vulnerabilities
+Members, attendance records and sales transactions open with 10 rows per page. Use **Rows per page** to choose 5, 10, 25 or 50. Changing the page size, filter or sort returns to the first page.
 
-If you discover a security vulnerability within Laravel, please send an e-mail to Taylor Otwell via [taylor@laravel.com](mailto:taylor@laravel.com). All security vulnerabilities will be promptly addressed.
+- In **Members**, search by name, email or ID and narrow the results by membership status. The reset button clears the filters and restores name order.
+- In **Attendance**, use **Search records** and the date controls to filter past visits independently of the check-in search.
+- In **Reports**, search by customer, transaction number, item description or payment method. Sort by date or amount. The summary cards and chart continue to show the overall figures.
 
-## License
+## Upgrading an existing installation
 
-The Laravel framework is open-sourced software licensed under the [MIT license](https://opensource.org/licenses/MIT).
+1. Back up the database, `.env`, `storage/app` and any `legacy-app/uploads` files. Keep the backups outside the web root. Test a restore into a separate database.
+2. Keep the existing `APP_KEY`, account data and connection settings. Check that `APP_URL` points to the current install and the public storage link resolves to this project's `storage/app/public`.
+3. Run the following from the project root.
+
+   ```sh
+   composer install
+   php artisan migrate:status
+   php artisan migrate
+   composer test
+   ```
+
+4. Compare existing records and files with the backup. Check admin sign-in, the dashboard, a member record and attendance.
+
+The upgrade supports Laravel databases with the earlier migrations recorded, including the imported gym schema. For a standalone legacy database with no Laravel migration history, reconcile the schema on a copy first. The old `scratch/mark_existing_migrations.php` script skips migrations and is unsuitable for upgrades.
+
+The two December 18 repair migrations retain the original records. They complete placeholder tables, use the existing singular `attendance` and `user_activity` names, and add missing Laravel account columns and support tables. An existing signup date is kept. If a historical signup date is unknown, it stays unknown. New users receive creation timestamps automatically.
+
+These repairs are forward-only. Their rollback steps leave data in place. Do not run `migrate:fresh`, `migrate:refresh`, `migrate:reset`, the legacy setup script or a key generator on a populated installation. For recovery, restore the backup into a separate database and verify it before switching connections.
+
+## New installation
+
+Use PHP 8.2 or later, Composer and a blank MySQL or MariaDB database with PDO MySQL. The application also supports SQLite with PDO SQLite. Enable the PHP fileinfo extension for image uploads.
+
+1. Run `composer install` and copy `.env.example` to `.env` only if it does not exist.
+2. Set `APP_URL` and database options in `.env`. For MySQL, set `DB_CONNECTION=mysql` and supply the host, port, database, username and password. For SQLite, create an empty `database/database.sqlite` file and keep `DB_CONNECTION=sqlite`.
+3. Generate an application key **once for a new installation** and prepare the database.
+
+   ```sh
+   php artisan key:generate
+   php artisan migrate
+   php artisan storage:link
+   php artisan serve
+   ```
+
+4. Open the address printed by Artisan. With Apache, use the `public` folder as the document root. A local XAMPP subfolder install on port 8080 uses `http://localhost:8080/gym-system/public`. The active layout loads fonts, icons and Tailwind from CDNs.
+5. For a new installation, provision the first administrator locally. Run `php artisan tinker` and enter the following commands. Use your own name and email. The password prompt hides input.
+
+   ```php
+   $name = Laravel\Prompts\text('Administrator name', required: true);
+   $email = Laravel\Prompts\text('Administrator email', required: true);
+   $password = Laravel\Prompts\password('Choose a strong password', required: true);
+   App\Models\User::create(compact('name', 'email', 'password') + ['role' => 'admin']);
+   unset($password);
+   ```
+
+Member photos and logos are served through `public/storage`. On imports, copy referenced legacy images into `storage/app/public` at the relative paths in `users.profile_picture`. Retain the originals and compare files before replacing any existing upload.
+
+## Tests
+
+Run `composer test` from the project root. Tests force SQLite in memory and refuse to refresh any other database. XAMPP's PDO SQLite driver is enabled for the test process when available. For a direct run on Windows with the driver disabled in php.ini, use `php -d extension=pdo_sqlite vendor/bin/phpunit`.
+
+Tests cover admin-only access, removal of member routes, data-preserving upgrades, daily attendance, notifications, member edits, payment status, manual visits, timed expiry, recovery, permanent deletion and sales.
+
+## Code map
+
+- `routes/web.php` defines web routes. The admin middleware protects management endpoints. `app/Livewire/AdminComponent.php` rechecks access on component requests.
+- `resources/views/pages` contains page entry points. Livewire components live in `resources/views/components` and share `components/layouts/app.blade.php`.
+- `app/Http/Controllers/UpdateMemberController.php` handles member edits. Personal profile settings remain separate.
+- `app/Models` and `database/migrations` define the application data model.
+- `legacy-app` contains the original standalone PHP site and its uploads. Web access to that archive is disabled under Apache. The active Laravel entry point is `public/index.php`.

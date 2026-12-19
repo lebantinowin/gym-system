@@ -10,6 +10,29 @@ class PosItem extends Model
 {
     use HasFactory, SoftDeletes;
 
+    public const ICONS = [
+        'package' => 'Package',
+        'id-card' => 'Membership',
+        'calendar-days' => 'Calendar',
+        'activity' => 'Training',
+        'dumbbell' => 'Dumbbell',
+        'shirt' => 'Shirt',
+        'cup-soda' => 'Drink',
+        'ticket' => 'Pass',
+        'shopping-bag' => 'Merchandise',
+    ];
+
+    // Translate previously saved icon names without rewriting any product records.
+    public function lucideIcon(): string
+    {
+        $name = preg_replace('/^.*fa-/', '', (string) $this->icon);
+        return match ($name) {
+            'person-running', 'running' => 'activity',
+            'bottle-water' => 'cup-soda',
+            default => isset(self::ICONS[$name]) ? $name : 'package',
+        };
+    }
+
     protected $fillable = ['name', 'price', 'icon'];
 
     protected function casts(): array

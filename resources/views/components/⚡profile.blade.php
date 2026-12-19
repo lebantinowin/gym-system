@@ -1,25 +1,21 @@
 <?php
 
 use Illuminate\Support\Facades\Hash;
-use Livewire\Component;
+use App\Livewire\AdminComponent;
 
-new class extends Component
+new class extends AdminComponent
 {
     public string $name = '';
-    public string $fitness_goal = '';
-    public string $coach_style = 'balanced';
     public string $password = '';
 
     public function mount(): void
     {
         $this->name = auth()->user()->name;
-        $this->fitness_goal = auth()->user()->fitness_goal ?: '';
-        $this->coach_style = auth()->user()->coach_style ?: 'balanced';
     }
 
     public function saveProfile(): void
     {
-        $data = $this->validate(['name' => 'required|max:100', 'fitness_goal' => 'nullable|max:255', 'coach_style' => 'required|in:gentle,balanced,hardcore']);
+        $data = $this->validate(['name' => 'required|string|max:100']);
         auth()->user()->update($data);
         session()->flash('success', 'Profile updated.');
     }
@@ -34,17 +30,15 @@ new class extends Component
 };
 ?>
 
-<x-layouts.app>
+<x-live-panel>
     <h1 class="mb-8 text-3xl font-bold">Profile</h1>
     @if(session('success'))<div class="mb-6 rounded-lg bg-emerald-50 p-4 font-semibold text-emerald-700">{{ session('success') }}</div>@endif
 
     <div class="grid gap-8 lg:grid-cols-2">
         <section class="rounded-2xl bg-white p-6 shadow-sm">
-            <h2 class="mb-5 text-xl font-bold">Personal details</h2>
+            <h2 class="mb-5 text-xl font-bold">Admin details</h2>
             <form wire:submit="saveProfile" class="space-y-4">
                 <input wire:model="name" class="w-full rounded-lg border px-3 py-3">
-                <input wire:model="fitness_goal" class="w-full rounded-lg border px-3 py-3" placeholder="Fitness goal">
-                <select wire:model="coach_style" class="w-full rounded-lg border px-3 py-3"><option>gentle</option><option>balanced</option><option>hardcore</option></select>
                 <button class="w-full rounded-lg bg-rose-500 py-3 font-bold text-white">Save profile</button>
             </form>
         </section>
@@ -57,4 +51,4 @@ new class extends Component
             </form>
         </section>
     </div>
-</x-layouts.app>
+</x-live-panel>
