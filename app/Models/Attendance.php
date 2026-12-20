@@ -16,7 +16,7 @@ class Attendance extends Model
     protected $dateFormat = 'Y-m-d';
 
     protected $fillable = [
-        'user_id', 'date', 'attended', 'walk_in_name', 'payment_status', 'amount', 'currency', 'sale_id', 'visit_token',
+        'user_id', 'date', 'check_in_time', 'visitor_type', 'attended', 'walk_in_name', 'payment_status', 'amount', 'currency', 'sale_id', 'visit_token',
     ];
 
     protected function casts(): array
@@ -26,9 +26,29 @@ class Attendance extends Model
 
     public static function todayAtGym(): Carbon
     {
+        return self::nowAtGym()->startOfDay();
+    }
+
+    public static function nowAtGym(): Carbon
+    {
         $timezone = SystemSetting::getValue('timezone', config('app.timezone'));
 
-        return today(in_array($timezone, timezone_identifiers_list(), true) ? $timezone : config('app.timezone'));
+        return now(in_array($timezone, timezone_identifiers_list(), true) ? $timezone : config('app.timezone'));
+    }
+
+    public function timeLabel(): ?string
+    {
+        return $this->check_in_time ? Carbon::createFromFormat('!H:i:s', $this->check_in_time, 'UTC')->format('g:i A') : null;
+    }
+
+    public function visitorLabel(): string
+    {
+        return match ($this->visitor_type) {
+            'walk_in' => 'Walk-in',
+            'member' => 'Member',
+            'non_member' => 'Non-member',
+            default => $this->walk_in_name && $this->walk_in_name !== 'Deleted customer' ? 'Walk-in' : 'Not recorded',
+        };
     }
 
     public function scopePresentMembers(Builder $query): Builder

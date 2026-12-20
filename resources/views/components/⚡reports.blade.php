@@ -2,7 +2,7 @@
 
 use App\Models\Attendance;
 use App\Models\Sale;
-use App\Models\SystemSetting;
+use App\Support\Profit;
 use App\Livewire\AdminComponent;
 use App\Livewire\WithTablePagination;
 
@@ -11,6 +11,13 @@ new class extends AdminComponent
     use WithTablePagination;
 
     public string $saleSearch = '';
+    public string $reportCurrency = '';
+
+    public function updatedReportCurrency(): void
+    {
+        $this->resetPage();
+    }
+
     public string $saleOrder = 'newest';
 
     public function updatedSaleSearch(): void
@@ -25,37 +32,29 @@ new class extends AdminComponent
 
     public function with(): array
     {
-        $currency = SystemSetting::getValue('currency', 'PHP');
+        $currencies = Profit::currencies();
+        $currency = $currencies->containsStrict($this->reportCurrency) ? $this->reportCurrency : $currencies->first();
         $today = Attendance::todayAtGym();
         $storageZone = config('app.timezone');
 
-        $salesToday = Sale::where('created_at', '>=', $today->copy()->timezone($storageZone))->sum('subtotal');
-        $salesThisMonth = Sale::where('created_at', '>=', $today->copy()->startOfMonth()->timezone($storageZone))->sum('subtotal');
-        $totalSales = Sale::sum('subtotal');
-        $transactionCount = Sale::count();
+        $base = Sale::where('currency', $currency);
+        $month = Profit::summary($today->copy()->startOfMonth(), $today, $currency);
+        $salesToday = (clone $base)->where('created_at', '>=', $today->copy()->timezone($storageZone))
+            ->where('created_at', '<', $today->copy()->addDay()->timezone($storageZone))->sum('subtotal');
+        $totalSales = (clone $base)->sum('subtotal');
+        $transactionCount = (clone $base)->count();
 
         $dailySales = collect();
         for ($offset = 6; $offset >= 0; $offset--) {
             $date = $today->copy()->subDays($offset);
             $dailySales->push([
                 'label' => $date->format('M d'),
-                'value' => (float) Sale::where('created_at', '>=', $date->copy()->timezone($storageZone))
+                'value' => (float) (clone $base)->where('created_at', '>=', $date->copy()->timezone($storageZone))
                     ->where('created_at', '<', $date->copy()->addDay()->timezone($storageZone))->sum('subtotal'),
             ]);
         }
 
-        $sales = Sale::with('customer:id,name,email');
-        $term = trim(mb_substr($this->saleSearch, 0, 100));
-        if ($term !== '') {
-            $sales->where(function ($query) use ($term) {
-                $query->where('description', 'like', '%'.$term.'%')->orWhere('payment_method', 'like', '%'.$term.'%')
-                    ->orWhere('walk_in_name', 'like', '%'.$term.'%')
-                    ->orWhereHas('customer', fn ($customer) => $customer->matchingMember($term));
-                if (preg_match('/^#?([0-9]+)$/D', $term, $match)) {
-                    $query->orWhere('id', (int) $match[1]);
-                }
-            });
-        }
+        $sales = $base->with('customer:id,name,email')->matchingPayment($this->saleSearch);
         [$field, $direction] = match ($this->saleOrder) {
             'oldest' => ['created_at', 'asc'],
             'high' => ['subtotal', 'desc'],
@@ -67,7 +66,9 @@ new class extends AdminComponent
             'currency' => $currency,
             'timezone' => $today->timezone,
             'salesToday' => $salesToday,
-            'salesThisMonth' => $salesThisMonth,
+            'salesThisMonth' => $month['revenue'] / 100,
+            'month' => $month,
+            'currencies' => $currencies,
             'totalSales' => $totalSales,
             'transactionCount' => $transactionCount,
             'dailySales' => $dailySales,
@@ -78,9 +79,18 @@ new class extends AdminComponent
 ?>
 
 <div>
-    <div class="mb-6">
-        <h1 class="text-2xl font-bold text-slate-900">Gym Sales Reports</h1>
-        <p class="mt-1 text-sm text-slate-500">Sales performance and recent POS transactions.</p>
+    <div class="mb-6 flex flex-wrap items-center justify-between gap-3">
+        <div>
+            <h1 class="text-2xl font-bold text-slate-900">Gym Sales Reports</h1>
+            <p class="mt-1 text-sm text-slate-500">Sales, product costs and expenses in {{ $currency }}.</p>
+        </div>
+        @if($currencies->count() > 1)
+            <label class="text-sm font-semibold">Report currency
+                <select wire:model.live="reportCurrency" class="ml-2 rounded-lg border border-slate-200 bg-white px-4 py-2">
+                    @foreach($currencies as $code)<option value="{{ $code }}" @selected($code === $currency)>{{ $code }}</option>@endforeach
+                </select>
+            </label>
+        @endif
     </div>
 
     <div class="mb-6 grid gap-4 md:grid-cols-2 xl:grid-cols-4">
@@ -89,6 +99,18 @@ new class extends AdminComponent
         <div class="rounded-xl border border-slate-200 bg-white p-5"><p class="text-sm text-slate-500">Total sales</p><p class="mt-2 text-2xl font-bold">{{ $currency }} {{ number_format($totalSales, 2) }}</p></div>
         <div class="rounded-xl border border-slate-200 bg-white p-5"><p class="text-sm text-slate-500">Transactions</p><p class="mt-2 text-2xl font-bold">{{ $transactionCount }}</p></div>
     </div>
+
+    <section class="mb-6 flex flex-wrap items-center justify-between gap-5 rounded-xl border border-slate-200 bg-white p-5">
+        <div>
+            <h2 class="font-bold">Estimated net profit this month</h2>
+            <p class="mt-1 text-xl font-bold tabular-nums {{ $month['net'] < 0 ? 'text-rose-700' : 'text-emerald-700' }}">{{ $currency }} {{ number_format($month['net'] / 100, 2) }}</p>
+        </div>
+        <div class="text-sm leading-6 text-slate-600">
+            <p>Cost of tracked goods sold <strong>{{ $currency }} {{ number_format($month['cost'] / 100, 2) }}</strong></p>
+            <p>Recorded expenses <strong>{{ $currency }} {{ number_format($month['expenses'] / 100, 2) }}</strong></p>
+        </div>
+        <a href="{{ route('expenses', ['currency' => $currency]) }}" class="inline-flex items-center gap-2 text-sm font-semibold text-blue-700">Review expenses <x-icon name="arrow-right" /></a>
+    </section>
 
     <section class="mb-6 rounded-xl border border-slate-200 bg-white p-5">
         <div class="mb-5 flex items-center justify-between"><h2 class="font-bold">Sales analytics</h2><span class="text-xs text-slate-500">Last 7 days</span></div>
@@ -153,13 +175,15 @@ new class extends AdminComponent
                 <tbody class="divide-y">
                     @forelse($recentSales as $sale)
                         <tr wire:key="sale-{{ $sale->id }}" class="sale-row">
-                            <td class="py-3 font-semibold">#{{ str_pad((string) $sale->id, 6, '0', STR_PAD_LEFT) }}
+                            <td class="py-3 font-semibold">{{ $sale->receiptNumber() }}
                                 <span class="mt-1 block max-w-[15rem] break-words text-xs font-normal text-slate-600">{{ $sale->customer?->name ?? $sale->walk_in_name ?? 'Unassigned' }}</span>
                             </td>
                             <td class="max-w-xs py-3"><span class="line-clamp-2 text-slate-600">{{ $sale->description }}</span></td>
                             <td class="py-3 text-slate-500">{{ $sale->payment_method }}</td>
                             <td class="py-3 text-slate-500">{{ $sale->created_at->timezone($timezone)->format('M d, Y h:i A') }}</td>
-                            <td class="py-3 text-right font-bold">{{ $sale->currency }} {{ number_format($sale->subtotal, 2) }}</td>
+                            <td class="py-3 text-right font-bold">{{ $sale->currency }} {{ number_format($sale->subtotal, 2) }}
+                                <div class="mt-1"><x-receipt-link :sale-id="$sale->id" /></div>
+                            </td>
                         </tr>
                     @empty
                         <tr><td colspan="5" class="py-10 text-center text-slate-400">{{ trim($saleSearch) === '' ? 'No sales transactions yet.' : 'No transactions match your search.' }}</td></tr>

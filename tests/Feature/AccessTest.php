@@ -9,7 +9,7 @@ use Tests\TestCase;
 class AccessTest extends TestCase
 {
     private const ADMIN_PATHS = [
-        '/dashboard', '/members', '/attendance', '/reports', '/pos', '/recycle-bin',
+        '/dashboard', '/members', '/memberships', '/attendance', '/payments', '/inventory', '/expenses', '/reports', '/pos', '/recycle-bin',
         '/profile', '/notifications', '/admin/settings', '/admin/users',
     ];
 
@@ -63,7 +63,7 @@ class AccessTest extends TestCase
     public function test_management_components_check_roles_independently_of_routes(): void
     {
         $this->actingAs(User::factory()->create(['role' => 'user']));
-        foreach (['members', 'pos', 'reports', 'recycle-bin', 'admin.settings', 'dashboard', 'admin.dashboard', 'profile', 'attendance', 'notifications'] as $name) {
+        foreach (['members', 'memberships', 'pos', 'payments', 'inventory', 'expenses', 'reports', 'recycle-bin', 'admin.settings', 'dashboard', 'admin.dashboard', 'profile', 'attendance', 'notifications'] as $name) {
             Livewire::test($name)->assertForbidden();
         }
     }

@@ -101,7 +101,7 @@ new class extends AdminComponent
                         <label for="system-logo" class="mb-2 block text-sm font-semibold">System logo</label>
                         <input id="system-logo" type="file" wire:model="logo" accept="image/*" aria-describedby="logo-hint"
                                class="block w-full text-sm text-slate-500 file:mr-3 file:rounded-lg file:border-0 file:bg-slate-100 file:px-4 file:py-2 file:font-semibold">
-                        <p id="logo-hint" class="mt-2 text-xs text-slate-500">Used in the sidebar, browser tab, sign-in page and member IDs. A square image works best. Maximum 2 MB.</p>
+                        <p id="logo-hint" class="mt-2 text-xs text-slate-500">Used in the sidebar, browser tab, sign-in page, member IDs and receipts. A square image works best. Maximum 2 MB.</p>
                         @error('logo')<p role="alert" class="mt-1 text-sm text-red-600">{{ $message }}</p>@enderror
                     </div>
                 </div>

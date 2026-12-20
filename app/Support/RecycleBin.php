@@ -4,6 +4,7 @@ namespace App\Support;
 
 use App\Models\Attendance;
 use App\Models\PosItem;
+use App\Models\MembershipTerm;
 use App\Models\Sale;
 use App\Models\SystemSetting;
 use App\Models\User;
@@ -72,6 +73,7 @@ final class RecycleBin
             if ($row instanceof User) {
                 // The imported schema cascades user deletion into attendance and payments.
                 Attendance::where('user_id', $id)->update(['user_id' => null, 'walk_in_name' => 'Deleted customer']);
+                MembershipTerm::where('user_id', $id)->update(['user_id' => null]);
                 Sale::where('customer_id', $id)->update(['customer_id' => null, 'walk_in_name' => 'Deleted customer']);
                 if (Schema::hasColumn('payments', 'user_id')) {
                     DB::table('payments')->where('user_id', $id)->update(['user_id' => null]);

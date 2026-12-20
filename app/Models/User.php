@@ -94,6 +94,11 @@ class User extends Authenticatable
         });
     }
 
+    public function membershipTerms(): HasMany
+    {
+        return $this->hasMany(MembershipTerm::class)->orderByDesc('ends_on');
+    }
+
     public function attendances(): HasMany
     {
         return $this->hasMany(Attendance::class);

@@ -6,7 +6,9 @@ use App\Models\Attendance;
 use App\Models\SystemSetting;
 use App\Models\User;
 use App\Support\MemberCode;
+use App\Support\Memberships;
 use App\Support\VisitLedger;
+use App\Support\VisitPayments;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use Livewire\Attributes\Locked;
@@ -30,6 +32,16 @@ new class extends AdminComponent
 
     #[Locked]
     public array $selection = [];
+
+    #[Locked]
+    public ?int $receiptId = null;
+
+    public function mount(): void
+    {
+        if (request('day') === 'today') {
+            $this->recordDate = Attendance::todayAtGym()->toDateString();
+        }
+    }
 
     public function updatedSearch(): void
     {
@@ -91,7 +103,12 @@ new class extends AdminComponent
             $this->dispatch('check-in-processed');
             return;
         }
+        $membership = Memberships::summary($customer, $day);
+        if (($membership['state'] ?? null) === 'active') {
+            $this->payment = 'covered';
+        }
         $this->selection = [
+            'membership' => $membership,
             'mode' => $scanned ? 'scan' : 'manual', 'id' => $id, 'day' => $day, 'token' => Str::uuid()->toString(),
             'name' => $customer->name, 'email' => $customer->email,
             'kind' => $customer->canUseCard() ? 'Member' : 'Non-member',
@@ -107,13 +124,14 @@ new class extends AdminComponent
     public function markPaid(int $id): void
     {
         $this->clearVisit();
-        $visit = Attendance::presentMembers()->with('user')->where('payment_status', 'pending')->find($id);
+        $visit = VisitPayments::pending()->with('user')->find($id);
         if (! $visit) {
             $this->addError('visit', 'This check-in is no longer pending.');
             return;
         }
         $this->selection = [
             'mode' => 'settle', 'id' => $id, 'name' => $visit->user?->name ?? $visit->walk_in_name,
+            'customer' => $visit->user_id, 'walkIn' => $visit->walk_in_name, 'originalAmount' => $visit->amount,
             'kind' => 'Pending visit', 'day' => $visit->date->toDateString(), 'currency' => $visit->currency,
         ];
         $this->payment = 'paid';
@@ -138,6 +156,7 @@ new class extends AdminComponent
         $visit = VisitLedger::confirm($this->selection, $this->payment, $this->amount === '' ? null : $this->amount, $this->method, $this->walkInName);
         $name = $walkIn ? $this->walkInName : $this->selection['name'];
         $this->clearVisit();
+        $this->receiptId = $visit->sale_id;
         $this->notice = $name.($settling ? ' · ' : ' checked in successfully. ').match ($visit->payment_status) {
             'covered' => 'Already covered. No sale added.',
             'paid' => 'Payment recorded.',
@@ -156,7 +175,7 @@ new class extends AdminComponent
 
     private function clearVisit(): void
     {
-        $this->reset('selection', 'walkInName', 'payment', 'amount', 'method', 'notice', 'duplicate');
+        $this->reset('selection', 'walkInName', 'payment', 'amount', 'method', 'notice', 'duplicate', 'receiptId');
         $this->resetErrorBag();
     }
 
@@ -190,7 +209,7 @@ new class extends AdminComponent
             'records' => $records->latest('date')->latest('id')->paginate($this->perPage),
             'today' => $today,
             'currency' => $this->selection['currency'] ?? SystemSetting::getValue('currency', 'PHP'),
-            'pendingCount' => Attendance::presentMembers()->where('payment_status', 'pending')->count(),
+            'pendingCount' => VisitPayments::pending()->count(),
             'todayCount' => Attendance::presentMembers()->where('date', $today->toDateString())->count(),
         ];
     }
@@ -204,6 +223,7 @@ new class extends AdminComponent
             <p class="mt-1 text-sm text-slate-500">{{ $today->format('l, F j, Y') }}</p>
         </div>
         <div class="flex flex-wrap items-center gap-2">
+            <a href="{{ route('payments') }}" class="rounded-lg border border-slate-200 bg-white px-4 py-2.5 text-sm font-semibold text-blue-700 hover:bg-blue-50">View balances</a>
             <button type="button" wire:click="showPending" class="flex items-center gap-2 rounded-lg border border-amber-200 bg-amber-50 px-4 py-2.5 text-sm font-semibold text-amber-900 hover:bg-amber-100">
                 <x-icon name="receipt-text" /> Pending payments <span class="font-bold">{{ $pendingCount }}</span>
             </button>
@@ -270,8 +290,9 @@ new class extends AdminComponent
         </div>
         @if(! $selection) @error('visit')<p role="alert" class="mt-3 text-sm text-red-700">{{ $message }}</p>@enderror @endif
         @if($notice)
-            <div role="status" class="mt-4 flex items-center gap-2 rounded-lg px-4 py-3 text-sm font-semibold {{ $duplicate ? 'bg-amber-50 text-amber-900' : 'bg-emerald-50 text-emerald-800' }}">
+            <div role="status" class="mt-4 flex flex-wrap items-center gap-2 rounded-lg px-4 py-3 text-sm font-semibold {{ $duplicate ? 'bg-amber-50 text-amber-900' : 'bg-emerald-50 text-emerald-800' }}">
                 <x-icon :name="$duplicate ? 'info' : 'circle-check'" />{{ $notice }}
+                @if($receiptId)<x-receipt-link :sale-id="$receiptId" />@endif
             </div>
         @endif
     </section>
@@ -334,21 +355,17 @@ new class extends AdminComponent
                                     } }}
                                 @endif
                             </td>
-                            <td class="whitespace-nowrap text-right text-xs text-slate-600 lg:px-4 lg:py-3 lg:text-left lg:text-sm">{{ $record->date->format('M j, Y') }}</td>
+                            <td class="whitespace-nowrap text-right text-xs text-slate-600 lg:px-4 lg:py-3 lg:text-left lg:text-sm">{{ $record->date->format('M j, Y') }}
+                                @if($record->check_in_time)<span class="block text-xs text-slate-500">{{ $record->timeLabel() }}</span>@endif
+                            </td>
                             <td class="col-span-2 lg:px-5 lg:py-3">
                                 <div class="flex flex-wrap items-center justify-between gap-2 text-xs lg:justify-end">
                                     @if($record->amount !== null)
                                         <span class="text-slate-600">{{ $record->currency }} {{ number_format($record->amount, 2) }} {{ $record->sale?->payment_method }}</span>
                                     @endif
+                                    @include('partials.visit-payment-status')
                                     @if($record->payment_status === 'pending')
-                                        <span class="rounded-full bg-amber-50 px-2.5 py-1 font-semibold text-amber-800">Pending</span>
                                         <button type="button" wire:click="markPaid({{ $record->id }})" class="rounded-lg border border-emerald-200 px-3 py-2 font-bold text-emerald-800 hover:bg-emerald-50">Mark paid</button>
-                                    @elseif($record->payment_status === 'paid')
-                                        <span class="rounded-full bg-emerald-50 px-2.5 py-1 font-semibold text-emerald-800">Paid</span>
-                                    @elseif($record->payment_status === 'covered')
-                                        <span class="rounded-full bg-blue-50 px-2.5 py-1 font-semibold text-blue-800">Covered</span>
-                                    @else
-                                        <span class="text-slate-500">Not recorded</span>
                                     @endif
                                 </div>
                             </td>

@@ -33,10 +33,13 @@ class PosItem extends Model
         };
     }
 
-    protected $fillable = ['name', 'price', 'icon'];
+    protected $fillable = ['name', 'price', 'icon', 'membership_days'];
 
     protected function casts(): array
     {
-        return ['price' => 'decimal:2'];
+        return [
+            'price' => 'decimal:2', 'membership_days' => 'integer',
+            'stock_on_hand' => 'integer', 'low_stock_threshold' => 'integer', 'unit_cost' => 'decimal:2',
+        ];
     }
 }

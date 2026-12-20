@@ -322,7 +322,7 @@ new class extends AdminComponent
                                     </a> @else <span class="text-xs text-slate-500">Manual entry</span> @endif
                                 </td>
                                 <td class="px-5 py-4">
-                                    <span class="whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-semibold {{ $member->membership_status === 'member' ? 'bg-emerald-50 text-emerald-700' : 'bg-slate-100 text-slate-600' }}">{{ $member->membership_status === 'member' ? 'Member' : 'Non-member' }}</span>
+                                    @if($member->canUseCard())<a href="{{ route('memberships',['member' => $member->id]) }}" title="Manage membership" class="hover:underline">@endif <span class="whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-semibold {{ $member->membership_status === 'member' ? 'bg-emerald-50 text-emerald-700' : 'bg-slate-100 text-slate-600' }}">{{ $member->membership_status === 'member' ? 'Member' : 'Non-member' }}</span> @if($member->canUseCard())</a>@endif
                                 </td>
                                 <td class="px-5 py-4">
                                     <div class="flex justify-end gap-1">
@@ -427,7 +427,7 @@ new class extends AdminComponent
                             <div><dt class="text-slate-500">Height</dt><dd class="mt-1 font-semibold">{{ $viewHeight ? $viewHeight.' cm' : '—' }}</dd></div>
                             <div><dt class="text-slate-500">Gender</dt><dd class="mt-1 font-semibold">{{ $viewGender ? ucfirst($viewGender) : '—' }}</dd></div>
                             <div><dt class="text-slate-500">Birth date</dt><dd class="mt-1 font-semibold">{{ $viewBirthDate ?: '—' }}</dd></div>
-                            <div><dt class="text-slate-500">Membership</dt><dd class="mt-1 font-semibold">{{ str_replace('_', '-', ucfirst($viewMembershipStatus)) }}</dd></div>
+                            <div><dt class="text-slate-500">Membership</dt><dd class="mt-1 font-semibold">{{ str_replace('_', '-', ucfirst($viewMembershipStatus)) }} @if($viewMembershipStatus === 'member')<a class="block text-xs font-semibold text-blue-700" href="{{ route('memberships', ['member' => $memberId]) }}">Manage plan</a>@endif<a class="mt-1 block text-xs font-semibold text-blue-700" href="{{ route('payments', ['tab' => 'history', 'customer' => $memberId]) }}">Payment history</a></dd></div>
                             <div><dt class="text-slate-500">Last login</dt><dd class="mt-1 font-semibold">{{ $viewLastLogin }}</dd></div>
                         </dl>
                     </div>

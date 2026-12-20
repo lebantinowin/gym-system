@@ -9,12 +9,14 @@
 @endphp
 
 <section class="mb-6 min-w-0 rounded-xl border border-slate-200 bg-white p-5" aria-labelledby="gym-activity-title">
-    <div class="mb-5 flex items-center justify-between">
+    <div class="mb-1 flex items-center justify-between">
         <h2 id="gym-activity-title" class="flex items-center gap-2 font-bold">
             <x-icon name="calendar-days" style="color:{{ $systemColor }}" />Gym Activity
         </h2>
         <span class="text-sm text-slate-500">{{ $activityYear }}</span>
     </div>
+
+    <p class="mb-4 text-xs text-slate-500">Select a date to see check-ins and payment status.</p>
 
     <div class="activity-frame">
         <div class="activity-scroll">
@@ -30,9 +32,10 @@
                 <div class="activity-days">
                     @foreach($gymActivity as $day)
                         @if($day['inYear'])
-                            <span role="img" class="activity-day" tabindex="{{ $day['date'] === $activityToday ? 0 : -1 }}"
+                            <button type="button" class="activity-day" aria-haspopup="dialog" data-date="{{ $day['date'] }}"
+                                  tabindex="{{ $day['date'] === $activityToday ? 0 : -1 }}"
                                   aria-label="{{ $day['label'] }} · {{ $day['count'] }} {{ $day['count'] === 1 ? 'check-in' : 'check-ins' }}"
-                                  style="background:{{ $colorFor($day['count']) }}"></span>
+                                  style="background:{{ $colorFor($day['count']) }}"></button>
                         @else
                             <span aria-hidden="true"></span>
                         @endif
@@ -59,6 +62,8 @@
         </div>
     </div>
 
+    <livewire:activity-details />
+
     <style>
         .activity-frame { position:relative; min-width:0 }
         .activity-scroll { overflow-x:auto; padding:3px 3px 6px }
@@ -68,7 +73,14 @@
         .activity-weekdays { grid-column:1; align-items:center }
         .activity-weekdays span:nth-child(2) { grid-row:3 }
         .activity-weekdays span:nth-child(3) { grid-row:5 }
-        .activity-day { border-radius:3px; cursor:default }
+        .activity-day { position:relative; padding:0; border:0; border-radius:3px; cursor:pointer }
+        .activity-day::before { content:""; position:absolute; inset:-2px }
+        html:has(.activity-details[open]) { overflow:hidden }
+        .activity-details { width:min(560px,calc(100vw - 28px)); max-width:none; max-height:86dvh; overflow:hidden }
+        @media (pointer:coarse) {
+            .activity-grid { min-width:calc(44px + var(--weeks) * 24px) }
+            .activity-days, .activity-weekdays { grid-template-rows:repeat(7,20px) }
+        }
         .activity-day:hover, .activity-day:focus-visible { outline:1px solid #475569; outline-offset:1px }
         .activity-tooltip { position:absolute; z-index:20; pointer-events:none; width:max-content; padding:6px 10px; border-radius:6px;
             font:500 12px/1.4 Inter,sans-serif; text-align:center; background:#0f172a; color:white; box-shadow:0 4px 12px #0f172a26 }
@@ -102,6 +114,17 @@
                 tooltip.style.top = (y - bounds.top) + 'px';
             }
 
+            scroll.addEventListener('click', event => {
+                const day = event.target.closest('.activity-day');
+                if (!day) return;
+                hide();
+                scroll.querySelector('.activity-day[tabindex="0"]')?.setAttribute('tabindex', '-1');
+                day.tabIndex = 0;
+                day.focus({ preventScroll: true });
+                day.dispatchEvent(new CustomEvent('show-gym-check-ins', {
+                    bubbles: true, detail: { date: day.dataset.date }
+                }));
+            });
             scroll.addEventListener('pointerover', show);
             scroll.addEventListener('pointerleave', hide);
             scroll.addEventListener('focusin', show);

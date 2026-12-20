@@ -26,6 +26,25 @@
                 </div>
             </div>
         @endif
+        @if($coverage = $selection['membership'] ?? null)
+            @php
+                $active = $coverage['state'] === 'active';
+                $expired = $coverage['state'] === 'expired';
+            @endphp
+            <div class="rounded-xl border px-4 py-3 text-sm {{ $active ? 'border-emerald-200 bg-emerald-50 text-emerald-900' : 'border-amber-200 bg-amber-50 text-amber-900' }}">
+                <div class="flex items-center gap-2 font-semibold">
+                    <x-icon :name="$active ? 'badge-check' : 'circle-alert'" size="17" />
+                    {{ $active ? ($coverage['expiring'] ? 'Membership expiring soon' : 'Active membership') : ($expired ? 'Membership expired' : 'Membership starts later') }}
+                </div>
+                <p class="mt-1 break-words text-xs leading-5">
+                    {{ $coverage['name'] }} · {{ $active ? 'Paid through' : ($expired ? 'Ended' : 'Starts') }}
+                    {{ \Illuminate\Support\Carbon::parse($expired || $active ? $coverage['through'] : $coverage['starts'])->format('M j, Y') }}
+                </p>
+                @if(! $active || $coverage['expiring'])
+                    <a href="{{ route('memberships', ['member' => $selection['id']]) }}" class="mt-1 inline-block text-xs font-semibold underline underline-offset-2">Review or renew membership</a>
+                @endif
+            </div>
+        @endif
         <fieldset>
             <legend class="mb-2 text-sm font-semibold">Payment status</legend>
             <div class="flex gap-2">

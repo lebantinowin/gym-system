@@ -3,7 +3,6 @@
 namespace App\Support;
 
 use App\Models\Attendance;
-use App\Models\Sale;
 use App\Models\SystemSetting;
 use App\Models\User;
 use Illuminate\Support\Facades\DB;
@@ -20,9 +19,14 @@ final class VisitLedger
             $settling = $selection['mode'] === 'settle';
             $customer = null;
             if ($settling) {
-                $visit = Attendance::presentMembers()->lockForUpdate()->find($selection['id']);
-                if (! $visit || $visit->payment_status !== 'pending') {
+                $visit = VisitPayments::pending()->lockForUpdate()->find($selection['id']);
+                if (! $visit) {
                     throw ValidationException::withMessages(['visit' => 'This visit is no longer pending. Close this window and check the records.']);
+                }
+                if ($visit->amount !== ($selection['originalAmount'] ?? null) || $visit->currency !== $selection['currency']
+                    || $visit->date->toDateString() !== $selection['day'] || $visit->user_id !== $selection['customer']
+                    || $visit->walk_in_name !== $selection['walkIn']) {
+                    throw ValidationException::withMessages(['visit' => 'The visit changed. Close this window and review the payment again.']);
                 }
             } else {
                 if ($selection['mode'] !== 'walk-in') {
@@ -32,9 +36,14 @@ final class VisitLedger
                     }
                 }
 
-                $day = Attendance::todayAtGym()->toDateString();
+                $arrival = Attendance::nowAtGym();
+                $day = $arrival->toDateString();
                 if ($selection['day'] !== $day) {
                     throw ValidationException::withMessages(['visit' => 'The gym date changed. Close this window and start a new check-in.']);
+                }
+
+                if ($customer && Memberships::summary($customer, $day) !== ($selection['membership'] ?? null)) {
+                    throw ValidationException::withMessages(['visit' => 'Membership changed. Close this window and check the payment status again.']);
                 }
 
                 // Locking the customer serializes two desks checking in the same person.
@@ -47,6 +56,8 @@ final class VisitLedger
 
                 $visit->fill([
                     'user_id' => $customer?->id, 'date' => $day, 'attended' => 1,
+                    'check_in_time' => $arrival->toTimeString(),
+                    'visitor_type' => $customer ? $customer->membership_status : 'walk_in',
                     'visit_token' => $selection['token'],
                     'walk_in_name' => $customer ? null : trim($walkIn),
                     'currency' => SystemSetting::getValue('currency', 'PHP'),
@@ -56,14 +67,7 @@ final class VisitLedger
             $visit->payment_status = $status;
             $visit->amount = $status === 'covered' ? null : $amount;
             if ($status === 'paid') {
-                $description = 'Gym visit · '.$visit->date->format('Y-m-d');
-                $sale = Sale::create([
-                    'user_id' => auth()->id(), 'customer_id' => $visit->user_id,
-                    'walk_in_name' => $visit->walk_in_name, 'description' => $description,
-                    'items' => [['name' => $description, 'quantity' => 1, 'price' => $amount]],
-                    'subtotal' => $amount, 'currency' => $visit->currency, 'payment_method' => $method,
-                ]);
-                $visit->sale_id = $sale->id;
+                $visit->sale_id = VisitPayments::record([$visit], $method)->id;
             }
             $visit->save();
 

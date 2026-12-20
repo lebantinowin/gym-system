@@ -16,7 +16,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
-    @if(request()->routeIs('members', 'admin.users', 'attendance', 'reports'))
+    @if(request()->routeIs('members', 'memberships', 'admin.users', 'attendance', 'payments', 'inventory', 'expenses', 'reports'))
         <link rel="stylesheet" href="{{ asset('css/admin-tables.css') }}?v={{ filemtime(public_path('css/admin-tables.css')) }}">
     @endif
     @livewireStyles
@@ -83,10 +83,14 @@
                 <p class="section-label sidebar-muted px-3 pb-2 text-[11px] font-bold uppercase tracking-wider">Management</p>
                 <a href="{{ route('dashboard') }}" aria-label="Dashboard" title="Dashboard" class="sidebar-nav-link nav-item flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium {{ request()->routeIs('dashboard') ? 'active' : '' }}"><x-icon name="layout-dashboard" class="w-5" /><span class="nav-label">Dashboard</span></a>
                 <a href="{{ route('members') }}" aria-label="Members" title="Members" class="sidebar-nav-link nav-item flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium {{ request()->routeIs('members') || request()->routeIs('admin.users') ? 'active' : '' }}"><x-icon name="users" class="w-5" /><span class="nav-label">Members</span></a>
+                <a href="{{ route('memberships') }}" aria-label="Memberships" title="Memberships" class="sidebar-nav-link nav-item flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium {{ request()->routeIs('memberships') ? 'active' : '' }}"><x-icon name="badge-check" class="w-5" /><span class="nav-label">Memberships</span></a>
                 <a href="{{ route('attendance') }}" aria-label="Attendance" title="Attendance" class="sidebar-nav-link nav-item flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium {{ request()->routeIs('attendance') ? 'active' : '' }}"><x-icon name="calendar-check" class="w-5" /><span class="nav-label">Attendance</span></a>
 
                 <p class="section-label sidebar-muted px-3 pb-2 pt-5 text-[11px] font-bold uppercase tracking-wider">Operations</p>
                 <a href="{{ route('pos') }}" aria-label="POS / Billing" title="POS / Billing" class="sidebar-nav-link nav-item flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium {{ request()->routeIs('pos') ? 'active' : '' }}"><x-icon name="receipt-text" class="w-5" /><span class="nav-label">POS / Billing</span></a>
+                <a href="{{ route('payments') }}" aria-label="Payments" title="Payments" class="sidebar-nav-link nav-item flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium {{ request()->routeIs('payments') ? 'active' : '' }}"><x-icon name="circle-check" class="w-5" /><span class="nav-label">Payments</span></a>
+                <a href="{{ route('inventory') }}" aria-label="Inventory" title="Inventory" class="sidebar-nav-link nav-item flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium {{ request()->routeIs('inventory') ? 'active' : '' }}"><x-icon name="package" class="w-5" /><span class="nav-label">Inventory</span></a>
+                <a href="{{ route('expenses') }}" aria-label="Expenses" title="Expenses" class="sidebar-nav-link nav-item flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium {{ request()->routeIs('expenses') ? 'active' : '' }}"><x-icon name="shopping-bag" class="w-5" /><span class="nav-label">Expenses</span></a>
                 <a href="{{ route('reports') }}" aria-label="Reports" title="Reports" class="sidebar-nav-link nav-item flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium {{ request()->routeIs('reports') ? 'active' : '' }}"><x-icon name="chart-pie" class="w-5" /><span class="nav-label">Reports</span></a>
                 <a href="{{ route('recycle-bin') }}" aria-label="Recycle Bin" title="Recycle Bin" class="sidebar-nav-link nav-item flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium {{ request()->routeIs('recycle-bin') ? 'active' : '' }}"><x-icon name="trash-2" class="w-5" /><span class="nav-label">Recycle Bin</span></a>
 

@@ -2,6 +2,11 @@
 
 use App\Models\SystemSetting;
 use App\Models\Sale;
+use App\Models\Attendance;
+use App\Support\Inventory;
+use App\Support\Memberships;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 use App\Models\PosItem;
 use App\Models\User;
 use App\Support\VisitLedger;
@@ -12,6 +17,12 @@ new class extends AdminComponent
 {
     #[Locked]
     public array $cart = [];
+    #[Locked]
+    public string $checkoutToken = '';
+    #[Locked]
+    public string $cartCurrency = '';
+    #[Locked]
+    public ?string $planStart = null;
     public string $customerId = '';
     public string $walkInName = '';
     public string $paymentMethod = 'Cash';
@@ -50,6 +61,20 @@ new class extends AdminComponent
         $product = PosItem::find($id);
         if (!$product) return;
 
+        $this->resetErrorBag('cart');
+        if ($product->membership_days && $this->cartPlan()) {
+            $this->addError('cart', 'Only one membership can be issued in a sale. Remove the current plan before adding another.');
+            return;
+        }
+        $quantity = collect($this->cart)->firstWhere('id', $id)['quantity'] ?? 0;
+        if ($product->stock_on_hand !== null && $quantity >= $product->stock_on_hand) {
+            $this->addError('cart', $product->name.' has only '.$product->stock_on_hand.' units available.');
+            return;
+        }
+        if (! $this->cart) {
+            $this->checkoutToken = (string) Str::uuid();
+            $this->cartCurrency = SystemSetting::getValue('currency', 'PHP');
+        }
         foreach ($this->cart as &$item) {
             if ($item['id'] === $id) {
                 $item['quantity']++;
@@ -63,17 +88,50 @@ new class extends AdminComponent
             'price' => (float) $product->price,
             'icon' => $product->icon,
             'quantity' => 1,
+            'plan' => $product->membership_days ? Memberships::quote($product) : null,
         ];
+        if ($product->membership_days) {
+            $this->refreshCoverage();
+        }
+    }
+
+    private function cartPlan(): ?array
+    {
+        return collect($this->cart)->pluck('plan')->filter()->first();
+    }
+
+    public function updatedCustomerId(): void
+    {
+        $this->resetErrorBag('customerId');
+        $this->refreshCoverage();
+    }
+
+    private function refreshCoverage(): void
+    {
+        $this->planStart = null;
+        $this->resetErrorBag('membership');
+        if ($this->cartPlan() && $this->customerId !== '') {
+            $member = User::find((int) $this->customerId);
+            if ($member?->canUseCard()) {
+                $this->planStart = Memberships::nextStart($member, Attendance::todayAtGym()->toDateString());
+            }
+        }
     }
 
     public function removeItem(int $index): void
     {
         unset($this->cart[$index]);
         $this->cart = array_values($this->cart);
+        $this->resetErrorBag('cart');
+        if (! $this->cartPlan()) {
+            $this->planStart = null;
+            $this->resetErrorBag('membership');
+        }
     }
 
     public function decrement(int $index): void
     {
+        $this->resetErrorBag('cart');
         if (($this->cart[$index]['quantity'] ?? 1) <= 1) {
             $this->removeItem($index);
         } else {
@@ -90,37 +148,75 @@ new class extends AdminComponent
             'walkInName' => 'nullable|string|max:100',
             'paymentMethod' => ['required', \Illuminate\Validation\Rule::in(VisitLedger::METHODS)],
         ]);
-        if ($this->customerId !== '' && ! User::where('role', 'user')->whereKey($this->customerId)->exists()) {
-            $this->addError('customerId', 'Choose an active customer.');
+        $receiptId = DB::transaction(function () {
+            // Match the member-first lock order used by membership renewals.
+            if ($this->customerId !== '' && ! User::where('role', 'user')->lockForUpdate()->find($this->customerId)) {
+                $this->addError('customerId', 'Choose an active customer.');
+                return null;
+            }
+
+            $products = PosItem::whereKey(array_column($this->cart, 'id'))->orderBy('id')->lockForUpdate()->get()->keyBy('id');
+            $currency = SystemSetting::getValue('currency', 'PHP');
+            if (! $this->checkoutToken || $this->cartCurrency !== $currency) {
+                $this->addError('cart', 'The currency changed. Clear the cart and add the items again.');
+                return null;
+            }
+            $previous = Sale::where('checkout_token', $this->checkoutToken)->first();
+            if ($previous) {
+                return $previous->id;
+            }
+            $cents = 0;
+            foreach ($this->cart as $index => $item) {
+                $product = $products->get($item['id']);
+                if (! $product || (float) $product->price !== (float) $item['price'] || $product->name !== $item['name']
+                    || $product->membership_days !== ($item['plan']['days'] ?? null)) {
+                    $this->removeItem($index);
+                    $this->addError('cart', 'A product changed or was removed. Check the cart before completing the sale.');
+                    return null;
+                }
+                $cents += (int) str_replace('.', '', $product->price) * $item['quantity'];
+                if ($cents > 999999999999) {
+                    $this->addError('cart', 'The total exceeds the sale limit. Reduce the quantity.');
+                    return null;
+                }
+            }
+
+            if ($plan = $this->cartPlan()) {
+                if (! $this->planStart) {
+                    $this->addError('membership', 'Select a gym member for this plan.');
+                    return null;
+                }
+                $saleId = Memberships::issue(
+                    (int) $this->customerId, $plan, $this->planStart, $this->paymentMethod, $this->cart, $this->checkoutToken
+                )->sale_id;
+            } else {
+                $saleId = Sale::create([
+                    'user_id' => auth()->id(),
+                    'customer_id' => $this->customerId ?: null,
+                    'walk_in_name' => $this->customerId === '' ? (trim($this->walkInName) ?: 'Walk-in') : null,
+                    'description' => mb_substr(collect($this->cart)->pluck('name')->join(', '), 0, 255),
+                    'items' => $this->cart,
+                    'subtotal' => number_format($cents / 100, 2, '.', ''),
+                    'currency' => $currency,
+                    'payment_method' => $this->paymentMethod,
+                    'checkout_token' => $this->checkoutToken,
+                ])->id;
+            }
+
+            foreach ($this->cart as $item) {
+                Inventory::deduct($products->get($item['id']), $item['quantity'], $currency, $saleId);
+            }
+
+            return $saleId;
+        }, 3);
+
+        if (! $receiptId) {
             return;
         }
-
-        $products = PosItem::findMany(array_column($this->cart, 'id'))->keyBy('id');
-        foreach ($this->cart as $index => $item) {
-            $product = $products->get($item['id']);
-            if (! $product || (float) $product->price !== (float) $item['price'] || $product->name !== $item['name']) {
-                $this->removeItem($index);
-                $this->addError('cart', 'A product changed or was removed. Check the cart before completing the sale.');
-                return;
-            }
-        }
-
-        $currency = SystemSetting::getValue('currency', 'PHP');
-        $subtotal = collect($this->cart)->sum(fn ($item) => $item['price'] * $item['quantity']);
-
-        Sale::create([
-            'user_id' => auth()->id(),
-            'customer_id' => $this->customerId ?: null,
-            'walk_in_name' => $this->customerId === '' ? (trim($this->walkInName) ?: 'Walk-in') : null,
-            'description' => collect($this->cart)->pluck('name')->join(', '),
-            'items' => $this->cart,
-            'subtotal' => $subtotal,
-            'currency' => $currency,
-            'payment_method' => $this->paymentMethod,
-        ]);
-
-        $this->reset('customerId', 'walkInName', 'paymentMethod');
+        $this->resetErrorBag();
+        $this->reset('customerId', 'walkInName', 'paymentMethod', 'planStart', 'checkoutToken', 'cartCurrency');
         $this->cart = [];
+        session()->flash('posReceipt', $receiptId);
         session()->flash('success', 'Sale completed successfully.');
     }
 
@@ -145,12 +241,16 @@ new class extends AdminComponent
     {
         $this->validate([
             'itemName' => 'required|string|max:100',
-            'itemPrice' => 'required|numeric|min:0',
+            'itemPrice' => 'required|numeric|decimal:0,2|min:0|max:9999999999.99',
             'itemIcon' => ['required', 'string', \Illuminate\Validation\Rule::in(array_keys(PosItem::ICONS))],
         ]);
 
         if ($this->itemId) {
             $item = PosItem::findOrFail($this->itemId);
+            if ($item->membership_days && (float) $this->itemPrice <= 0) {
+                $this->addError('itemPrice', 'Set a positive membership price.');
+                return;
+            }
             $item->update([
                 'name' => $this->itemName,
                 'price' => $this->itemPrice,
@@ -199,6 +299,7 @@ new class extends AdminComponent
         $subtotal = collect($this->cart)->sum(fn ($item) => $item['price'] * $item['quantity']);
         return [
             'subtotal' => $subtotal,
+            'plan' => $this->cartPlan(),
             'currency' => SystemSetting::getValue('currency', 'PHP'),
             'customers' => User::where('role', 'user')->orderBy('name')->get(['id', 'name', 'email', 'membership_status']),
             'products' => PosItem::orderBy('name')->get(),
@@ -208,9 +309,9 @@ new class extends AdminComponent
 ?>
 
 <x-live-panel>
-    <div class="mb-6"><h1 class="text-2xl font-bold text-slate-900">POS / Billing</h1><p class="mt-1 text-sm text-slate-500">Create sales transactions and process gym payments.</p></div>
+    <div class="mb-6"><h1 class="text-2xl font-bold text-slate-900">POS / Billing</h1><p class="mt-1 text-sm text-slate-500"><a class="font-semibold text-blue-700 hover:underline" href="{{ route('inventory') }}">Manage inventory</a> or <a class="font-semibold text-blue-700 hover:underline" href="{{ route('memberships') }}">configure membership plans</a>.</p></div>
 
-    @if(session('success'))<div class="mb-5 rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm font-semibold text-emerald-700">{{ session('success') }}</div>@endif
+    @if(session('success'))<div class="mb-5 rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm font-semibold text-emerald-700">{{ session('success') }} @if(session('posReceipt'))<x-receipt-link class="ml-2" :sale-id="session('posReceipt')" />@endif</div>@endif
 
     <div class="grid gap-6 xl:grid-cols-[1fr_380px]">
         <section class="rounded-xl border border-slate-200 bg-white p-5">
@@ -218,9 +319,16 @@ new class extends AdminComponent
             <div class="grid grid-cols-[repeat(auto-fit,minmax(min(100%,164px),1fr))] gap-3">
                 @foreach($products as $product)
                     <div class="rounded-xl border border-slate-200 p-4 transition hover:border-slate-400 hover:shadow-sm">
-                        <button type="button" wire:click="addItem({{ $product->id }})" class="w-full text-left">
+                        <button type="button" wire:click="addItem({{ $product->id }})" @disabled($product->stock_on_hand === 0) class="w-full text-left disabled:cursor-not-allowed">
                             <div class="mb-4 flex h-10 w-10 items-center justify-center rounded-lg bg-slate-100 text-slate-600"><x-icon :name="$product->lucideIcon()" /></div>
                             <p class="text-sm font-semibold text-slate-900">{{ $product->name }}</p>
+                            @if($product->stock_on_hand !== null)
+                                @include('partials.stock-status', ['item' => $product])
+                            @elseif($product->membership_days)
+                                <span class="mt-1 inline-block rounded-full bg-blue-50 px-2 py-1 text-xs font-semibold text-blue-700">{{ $product->membership_days }} days · Member only</span>
+                            @elseif(str_contains(strtolower($product->name), 'membership'))
+                                <span class="text-xs text-slate-500">Sale only · No duration set</span>
+                            @endif
                             <p class="mt-1 text-sm font-bold text-slate-600">{{ $currency }} {{ number_format($product->price, 2) }}</p>
                         </button>
                         <div class="mt-3 flex flex-wrap justify-between gap-1 border-t pt-2">
@@ -259,18 +367,29 @@ new class extends AdminComponent
                     @error($field)<p role="alert" class="text-xs text-red-600">{{ $message }}</p>@enderror
                 @endforeach
             </div>
+            @if($plan)
+                <div class="mb-4 rounded-xl border border-blue-100 bg-blue-50 p-3 text-xs leading-5 text-blue-900">
+                    @if($planStart)
+                        <strong>Membership coverage</strong>
+                        <p>{{ \Illuminate\Support\Carbon::parse($planStart)->format('M j, Y') }} – {{ \Illuminate\Support\Carbon::parse(\App\Support\Memberships::endDate($planStart, $plan['days']))->format('M j, Y') }}</p>
+                    @else
+                        Choose a gym member to sell this plan.
+                    @endif
+                </div>
+            @endif
+            @error('membership')<p role="alert" class="mb-3 text-sm text-red-600">{{ $message }}</p>@enderror
             @error('cart')<p role="alert" class="mb-3 text-sm text-red-600">{{ $message }}</p>@enderror
             <div class="min-h-48 space-y-3">
                 @forelse($cart as $index => $item)
                     <div class="flex items-center justify-between rounded-lg border border-slate-100 p-3">
                         <div class="min-w-0"><p class="truncate text-sm font-semibold">{{ $item['name'] }}</p><p class="text-xs text-slate-500">{{ $currency }} {{ number_format($item['price'], 2) }}</p></div>
-                        <div class="flex items-center gap-2"><button wire:click="decrement({{ $index }})" class="flex h-7 w-7 items-center justify-center rounded border text-sm" aria-label="Decrease quantity"><x-icon name="minus" /></button><span class="w-5 text-center text-sm font-bold">{{ $item['quantity'] }}</span><button wire:click="addItem({{ $item['id'] }})" class="flex h-7 w-7 items-center justify-center rounded border text-sm" aria-label="Increase quantity"><x-icon name="plus" /></button><button wire:click="removeItem({{ $index }})" aria-label="Remove item" class="ml-1 text-slate-400 hover:text-red-600"><x-icon name="trash-2" class="text-xs" /></button></div>
+                        <div class="flex items-center gap-2"><button wire:click="decrement({{ $index }})" class="flex h-7 w-7 items-center justify-center rounded border text-sm" aria-label="Decrease quantity"><x-icon name="minus" /></button><span class="w-5 text-center text-sm font-bold">{{ $item['quantity'] }}</span><button wire:click="addItem({{ $item['id'] }})" @disabled(!empty($item['plan']) || ($products->find($item['id'])?->stock_on_hand ?? PHP_INT_MAX) <= $item['quantity']) class="flex h-7 w-7 items-center justify-center rounded border text-sm" aria-label="Increase quantity"><x-icon name="plus" /></button><button wire:click="removeItem({{ $index }})" aria-label="Remove item" class="ml-1 text-slate-400 hover:text-red-600"><x-icon name="trash-2" class="text-xs" /></button></div>
                     </div>
                 @empty
                     <p class="rounded-lg border border-dashed p-8 text-center text-sm text-slate-400">No items added.</p>
                 @endforelse
             </div>
-            <div class="mt-5 border-t border-slate-200 pt-4"><div class="mb-4 flex justify-between"><span class="text-sm text-slate-500">Total</span><strong class="text-xl">{{ $currency }} {{ number_format($subtotal, 2) }}</strong></div><button wire:click="checkout" wire:loading.attr="disabled" wire:target="checkout" @disabled(empty($cart)) class="w-full rounded-lg bg-slate-900 py-3 text-sm font-bold text-white disabled:cursor-not-allowed disabled:opacity-40">Complete sale</button></div>
+            <div class="mt-5 border-t border-slate-200 pt-4"><div class="mb-4 flex justify-between"><span class="text-sm text-slate-500">Total</span><strong class="text-xl">{{ $currency }} {{ number_format($subtotal, 2) }}</strong></div><button wire:click="checkout" wire:loading.attr="disabled" wire:target="checkout" @disabled(empty($cart) || ($plan && ! $planStart)) class="w-full rounded-lg bg-slate-900 py-3 text-sm font-bold text-white disabled:cursor-not-allowed disabled:opacity-40">Complete sale</button></div>
         </aside>
     </div>
 
