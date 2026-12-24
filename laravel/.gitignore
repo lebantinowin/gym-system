@@ -1,0 +1,10 @@
+/.env
+/.phpunit.result.cache
+/vendor/
+/bootstrap/cache/*.php
+/storage/logs/*.log
+/storage/framework/cache/*
+/storage/framework/sessions/*
+/storage/framework/views/*
+!/storage/**/.gitignore
+!/.env.example
